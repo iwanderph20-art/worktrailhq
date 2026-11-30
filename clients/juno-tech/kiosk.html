@@ -781,8 +781,6 @@ video{object-fit:cover;transform:scaleX(-1);}
           <span>~5 MB limit</span>
         </div>
         <p class="text-xs leading-relaxed" style="color:#9ca3af;">Photos are stored separately in IndexedDB (no size limit). This bar reflects text-only data in localStorage.</p>
-        <button onclick="clearOldRecords()" class="tap px-5 py-2.5 rounded-xl text-sm font-semibold"
-          style="background:#f1f5f9;color:#374151;border:1px solid rgba(0,0,0,.1);cursor:pointer;">Archive Records Older Than 90 Days</button>
       </div>
 
       <!-- Danger zone -->
@@ -3355,8 +3353,7 @@ function closeAdminLogin() { document.getElementById('adminLoginWrap').classList
 
 function adminLoginSuccess() {
   closeAdminLogin(); show('adminView');
-  purgeOldRecords();    // silently remove records >90 days old
-  checkPurgeWarning();  // chime admin if any records expire within 7 days
+  // 90-day auto-purge and purge warning removed — records are kept indefinitely.
   renderTables(); // immediate render from localStorage so screen isn't blank
   renderKioskUrl(); updateStorageUsage();
   // Carries the "?admin&records=1" tap-through link's intent (see init()'s ?admin
@@ -5897,7 +5894,7 @@ var fbCfg = { url: '' };
 // The newest device advertises its build to the cloud (jtl/appBuild); any device
 // running an older build detects the mismatch on load and reloads itself with a
 // cache-busting query so employee phones can't get stuck on a stale cached copy.
-var APP_BUILD = 2026113001;
+var APP_BUILD = 2026113002;
 var APP_VERSION_LABEL = 'Sep 16, 2026';
 function fbInit() {
   fbCfg.url = (store.get('fb_url') || DEFAULT_FB_URL).replace(/\/+$/, '');
@@ -7583,7 +7580,8 @@ function deletePhoto(ts) {
 }
 
 /* ── 90-Day Compliance Auto-Purge ─────────── */
-function purgeOldRecords() {
+function purgeOldRecords() { return; // disabled: records are kept indefinitely
+
   var NINETY = 90 * 24 * 60 * 60 * 1000;
   var cutoff = new Date(Date.now() - NINETY);
 
@@ -7618,7 +7616,8 @@ function purgeOldRecords() {
 }
 
 /* Sends a warning email once per week when records are 7 days away from purge */
-function checkPurgeWarning() {
+function checkPurgeWarning() { return; // disabled: records are kept indefinitely
+
   var WARN_MS   = 83 * 24 * 60 * 60 * 1000; // 83 days → 7 days left
   var NINETY_MS = 90 * 24 * 60 * 60 * 1000;
   var now       = Date.now();
@@ -7697,7 +7696,8 @@ function updateStorageUsage() {
     if(barEl){ barEl.style.width=pct+'%'; barEl.style.background=pct>80?'#dc2626':pct>60?'#f59e0b':'#3b52d4'; }
   } catch(e){}
 }
-function clearOldRecords() {
+function clearOldRecords() { return; // disabled: records are kept indefinitely
+
   var cutoff = new Date(); cutoff.setDate(cutoff.getDate()-90);
   if(!confirm('Archive and remove all records older than 90 days? This frees storage space. Archived data will be deleted locally but remains in Firebase if connected.')) return;
   var ts = store.getJ(K.timesheet,[]).filter(function(e){ return new Date(e.ts)>=cutoff; });
