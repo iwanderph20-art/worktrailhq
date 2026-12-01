@@ -2939,14 +2939,11 @@ function _finishStaleAutoBreak(bs, mins) {
  * confirm whether they took the 30-min meal. Either way they clock out at the
  * recorded time; the meal is deducted only if actually taken (a logged break). */
 var MEAL_MIN_SHIFT_HRS = 5;
-// Shifts clocked in on/after this date can't waive the meal: any shift of
-// MEAL_MIN_SHIFT_HRS or more has 30 min deducted on payroll even if no meal
-// was logged. Earlier shifts keep the old rule (deduct only a logged meal).
-var MEAL_AUTO_DEDUCT_FROM = '2026-11-30';
+// The meal can't be waived: any shift of MEAL_MIN_SHIFT_HRS or more has 30 min
+// deducted on payroll even if no meal was logged. Applies to all records,
+// including older shifts that had a recorded waiver.
 function _mealAutoDeductApplies(inTs, outTs) {
-  var inD = new Date(inTs), outD = new Date(outTs);
-  if (inD < new Date(MEAL_AUTO_DEDUCT_FROM + 'T00:00:00')) return false;
-  return (outD - inD) / 3600000 >= MEAL_MIN_SHIFT_HRS;
+  return (new Date(outTs) - new Date(inTs)) / 3600000 >= MEAL_MIN_SHIFT_HRS;
 }
 function _latestClockInTs() {
   if (!currentEmp) return null;
@@ -3316,7 +3313,7 @@ function renderEmpLogs() {
       var fac     = (sess.facilities&&sess.facilities.length)?sess.facilities.join(', '):'Not specified';
       var breakSummary = '';
       if (sess.breaks&&sess.breaks.length) breakSummary = sess.breaks.map(function(b){ return (b.btype==='meal'?'&#127859;':'&#9749;')+' '+Math.round(b.durationMs/60000)+'min '+(b.btype==='meal'?'meal':'rest'); }).join(' &nbsp; ');
-      if (sess.waivers&&sess.waivers.length) breakSummary += (breakSummary?' &nbsp; ':'')+'&#9989; Employee waived 30-min unpaid meal break';
+      if (sess.waivers&&sess.waivers.length) breakSummary += (breakSummary?' &nbsp; ':'')+'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)';
       if (!breakSummary) breakSummary = '<span style="color:#9ca3af;">No breaks</span>';
       var stopsSummary = '';
       if (sess.stops && sess.stops.length) {
@@ -4122,8 +4119,8 @@ function _renderTablesImpl() {
         if (mealWaivedCount>0) {
           breakSummaryText += (breakSummaryText?' &middot; ':'')
             + (mealWaivedCount>1
-                ? mealWaivedCount+' meal breaks waived by employee (30-min unpaid each)'
-                : 'Employee waived 30-min unpaid meal break');
+                ? mealWaivedCount+' meal break waivers recorded (no longer honored — 30 min deducted on 5h+ shifts)'
+                : 'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)');
         }
         var mealAdminSet = sess ? !!sess.mealAdminSet : false;
         var mealWaivedAdminSet = sess ? !!sess.mealWaivedAdminSet : false;
@@ -5294,8 +5291,8 @@ function showCalDay(dateStr, empFilter){
     if(mealWaivedCount>0){
       breakSummaryText+=(breakSummaryText?' &middot; ':'')
         +(mealWaivedCount>1
-            ? mealWaivedCount+' meal breaks waived by employee (30-min unpaid each)'
-            : 'Employee waived 30-min unpaid meal break');
+            ? mealWaivedCount+' meal break waivers recorded (no longer honored — 30 min deducted on 5h+ shifts)'
+            : 'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)');
     }
     // Admin control: retroactively record whether the 30-min meal break was
     // taken, for shifts (e.g. manually-entered ones) that skipped the live
@@ -5832,7 +5829,7 @@ function _doGenerateReport(fromStr,toStr,empFilter){
         if(sess.breaks&&sess.breaks.length){
           breakSummary=sess.breaks.map(function(b){ return (b.btype==='meal'?'&#127859;':'&#9749;')+' '+Math.round(b.durationMs/60000)+'min '+(b.btype==='meal'?'meal(unpaid)':'rest(paid)'); }).join(' &nbsp; ');
         }
-        if(sess.waivers&&sess.waivers.length) breakSummary+=(breakSummary?' &nbsp; ':'')+'&#9989; Employee waived 30-min unpaid meal break';
+        if(sess.waivers&&sess.waivers.length) breakSummary+=(breakSummary?' &nbsp; ':'')+'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)';
         if(!breakSummary) breakSummary='<span style="color:#9ca3af;">No breaks taken</span>';
         var stopsHtml='';
         if(sess.stops&&sess.stops.length){
