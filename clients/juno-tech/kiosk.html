@@ -1091,14 +1091,14 @@ video{object-fit:cover;transform:scaleX(-1);}
       <!-- Travel / Draw time split — shown for any clock-in; admin decides per shift -->
       <div id="editTimeSplitRow" style="display:none;background:#f0f7ff;border:1px solid #bfdbfe;border-radius:12px;padding:12px;">
         <p class="text-xs font-bold mb-1" style="color:#1a2b8c;">&#9201; Travel / Draw Time Split (Admin)</p>
-        <p class="text-xs mb-3" style="color:#6b7280;">If part of this shift was travel time, enter travel hours only — draw time is the remaining hours (total − travel). Travel is paid at the employee's travel rate ($17/hr minimum); draw is paid at their regular rate. Leave blank to count all hours at draw rate.</p>
+        <p class="text-xs mb-3" style="color:#6b7280;">If part of this shift was travel time, enter the travel time (hours and minutes) — draw time is the remaining hours (total − travel). Travel is paid at the employee's travel rate ($17/hr minimum); draw is paid at their regular rate. Leave blank to count all hours at draw rate.</p>
         <div style="display:flex;gap:8px;">
           <div style="flex:1;">
-            <label class="text-xs font-semibold" style="color:#6b7280;">Travel Hours</label>
-            <input id="editTravelHours" type="number" step="0.25" min="0" placeholder="e.g. 1.0" class="inp mt-1" style="color:#111827;width:100%;" oninput="updateEditDrawPreview()">
+            <label class="text-xs font-semibold" style="color:#6b7280;">Travel Time</label>
+            <div style="display:flex;gap:6px;align-items:center;margin-top:4px;"><input id="editTravelH" type="number" min="0" step="1" inputmode="numeric" placeholder="0" class="inp" style="color:#111827;width:100%;min-width:0;" oninput="_syncTravelHM('edit');updateEditDrawPreview()"><span class="text-xs" style="color:#6b7280;">hr</span><input id="editTravelM" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="0" class="inp" style="color:#111827;width:100%;min-width:0;" oninput="_syncTravelHM('edit');updateEditDrawPreview()"><span class="text-xs" style="color:#6b7280;">min</span></div><input id="editTravelHours" type="hidden">
           </div>
           <div style="flex:1;">
-            <label class="text-xs font-semibold" style="color:#6b7280;">Draw Hours <span style="font-weight:400;color:#9ca3af;">(auto)</span></label>
+            <label class="text-xs font-semibold" style="color:#6b7280;">Draw Time <span style="font-weight:400;color:#9ca3af;">(auto)</span></label>
             <input id="editDrawHours" type="text" readonly placeholder="total − travel" class="inp mt-1" style="color:#6b7280;width:100%;background:#eef2ff;cursor:not-allowed;">
           </div>
         </div>
@@ -1230,11 +1230,11 @@ video{object-fit:cover;transform:scaleX(-1);}
           <p class="text-xs" style="color:#6b7280;margin-bottom:8px;">If part of this shift was travel time, enter travel hours only — no need for exact times. Draw time is calculated automatically as the remaining hours (total − travel). Travel is paid at the employee's travel rate ($17/hr minimum); draw is paid at their regular rate. Leave blank to count all hours as draw time.</p>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
             <div>
-              <label class="text-xs font-semibold" style="color:#6b7280;">Travel Hours</label>
-              <input id="manualTravelHours" type="number" step="0.25" min="0" placeholder="e.g. 1.0" class="inp w-full mt-1" style="color:#111827;" oninput="updateManualDrawPreview()">
+              <label class="text-xs font-semibold" style="color:#6b7280;">Travel Time</label>
+              <div style="display:flex;gap:6px;align-items:center;margin-top:4px;"><input id="manualTravelH" type="number" min="0" step="1" inputmode="numeric" placeholder="0" class="inp" style="color:#111827;width:100%;min-width:0;" oninput="_syncTravelHM('manual');updateManualDrawPreview()"><span class="text-xs" style="color:#6b7280;">hr</span><input id="manualTravelM" type="number" min="0" max="59" step="1" inputmode="numeric" placeholder="0" class="inp" style="color:#111827;width:100%;min-width:0;" oninput="_syncTravelHM('manual');updateManualDrawPreview()"><span class="text-xs" style="color:#6b7280;">min</span></div><input id="manualTravelHours" type="hidden">
             </div>
             <div>
-              <label class="text-xs font-semibold" style="color:#6b7280;">Draw Hours <span style="font-weight:400;color:#9ca3af;">(auto)</span></label>
+              <label class="text-xs font-semibold" style="color:#6b7280;">Draw Time <span style="font-weight:400;color:#9ca3af;">(auto)</span></label>
               <input id="manualDrawHours" type="text" readonly placeholder="total − travel" class="inp w-full mt-1" style="color:#6b7280;background:#f3f4f6;cursor:not-allowed;">
             </div>
           </div>
@@ -4463,6 +4463,25 @@ function _pairedOutTsForIn(name, inTsIso) {
   }
   return null;
 }
+// Travel time is entered as hours + minutes; the hidden <prefix>TravelHours
+// field holds the decimal hours that save/payroll code reads.
+function _syncTravelHM(prefix) {
+  var hEl = document.getElementById(prefix+'TravelH'), mEl = document.getElementById(prefix+'TravelM');
+  var out = document.getElementById(prefix+'TravelHours');
+  var hRaw = String(hEl.value).trim(), mRaw = String(mEl.value).trim();
+  if (hRaw === '' && mRaw === '') { out.value = ''; return; }
+  var h = Math.max(0, parseInt(hRaw, 10) || 0), m = Math.max(0, parseInt(mRaw, 10) || 0);
+  out.value = String(Math.round((h + m/60) * 10000) / 10000);
+}
+function _setTravelHM(prefix, decHours) {
+  var hEl = document.getElementById(prefix+'TravelH'), mEl = document.getElementById(prefix+'TravelM');
+  if (decHours == null || decHours === '') { hEl.value = ''; mEl.value = ''; }
+  else {
+    var tot = Math.round(parseFloat(decHours) * 60);
+    hEl.value = Math.floor(tot / 60); mEl.value = tot % 60;
+  }
+  _syncTravelHM(prefix);
+}
 function updateManualDrawPreview() {
   var el = document.getElementById('manualDrawHours');
   if (!el) return;
@@ -4472,7 +4491,7 @@ function updateManualDrawPreview() {
   if (!inDt || !outDt) { el.value = ''; return; }
   var totalH = (new Date(outDt).getTime() - new Date(inDt).getTime()) / 3600000;
   if (!(totalH > 0)) { el.value = ''; return; }
-  el.value = (Math.round(Math.max(0, totalH - travel) * 100) / 100) + ' hr';
+  el.value = fmtHrs(Math.max(0, totalH - travel));
 }
 function updateEditDrawPreview() {
   var el = document.getElementById('editDrawHours');
@@ -4488,7 +4507,7 @@ function updateEditDrawPreview() {
   var travel = parseFloat(document.getElementById('editTravelHours').value) || 0;
   var totalH = (new Date(outTs).getTime() - inMs) / 3600000;
   if (!(totalH > 0)) { el.value = ''; return; }
-  el.value = (Math.round(Math.max(0, totalH - travel) * 100) / 100) + ' hr';
+  el.value = fmtHrs(Math.max(0, totalH - travel));
 }
 function openEditEntry(ts) {
   var records = store.getJ(K.timesheet, []);
@@ -4510,7 +4529,7 @@ function openEditEntry(ts) {
   // travel time applies. Recomputed when the entry type changes — see
   // updateEditSplitVisibility().
   window._editEmpName = entry.name;
-  document.getElementById('editTravelHours').value = (entry.travelHours != null) ? entry.travelHours : '';
+  _setTravelHM('edit', entry.travelHours);
   var splitNoteEl = document.getElementById('editTimeSplitNote');
   if (splitNoteEl) {
     splitNoteEl.textContent = entry.autoTimeSplit
@@ -4624,6 +4643,9 @@ function saveEditEntry() {
         var tRaw = document.getElementById('editTravelHours').value.trim();
         var newTravelHours = (tRaw !== '') ? (parseFloat(tRaw) || 0) : null;
         var oldTravelHours = (r.travelHours != null) ? r.travelHours : null;
+        // Same value to the minute (the form shows hours + minutes) — keep the stored one.
+        if (newTravelHours !== null && oldTravelHours !== null
+            && Math.round(newTravelHours*60) === Math.round(oldTravelHours*60)) newTravelHours = oldTravelHours;
         if (newTravelHours !== oldTravelHours) {
           // Admin actually changed the split value (not just re-saving the
           // pre-filled auto number to touch an unrelated field) — from here
@@ -4785,7 +4807,7 @@ function openManualEntry() {
   document.getElementById('manualNote').value = '';
   document.getElementById('manualType').value = 'in';
   document.getElementById('manualDrawHours').value = '';
-  document.getElementById('manualTravelHours').value = '';
+  _setTravelHM('manual', null);
   setManualMode('single');
   document.getElementById('manualEntryWrap').style.display = 'flex';
 }
@@ -4927,7 +4949,7 @@ function saveManualEntry() {
       var raw = String(v || '').trim();
       if (!raw) return null;
       var n = parseFloat(raw);
-      return (isFinite(n) && n > 0) ? Math.round(n*100)/100 : null;
+      return (isFinite(n) && n > 0) ? Math.round(n*10000)/10000 : null;
     }
     var travelHrsCalc = parseHrs(document.getElementById('manualTravelHours').value);
     var outEntry = {
@@ -8683,7 +8705,10 @@ function buildEmployeePayStats(empName, fromDate, toDate, fromDate2, toDate2) {
         hasSplit = true;
         // The stored split already excludes logged breaks; take any auto-deducted
         // meal time off draw first, then travel.
-        var _tr = s.travelHours || 0, _dr = s.drawHours || 0, _extra = s.autoMealMs / 3600000;
+        // Admin-entered splits store travel only (draw = shift − travel).
+        var _extra = s.autoMealMs / 3600000;
+        var _tr = s.travelHours || 0;
+        var _dr = s.drawHours != null ? s.drawHours : Math.max(0, hrs + _extra - _tr);
         var _fromDraw = Math.min(_dr, _extra);
         _dr -= _fromDraw; _tr = Math.max(0, _tr - (_extra - _fromDraw));
         s.paidTravelHours = _tr; s.paidDrawHours = _dr;
