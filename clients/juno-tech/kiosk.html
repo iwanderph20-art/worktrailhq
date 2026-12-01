@@ -1320,10 +1320,9 @@ video{object-fit:cover;transform:scaleX(-1);}
   <div style="background:#fff;border-radius:24px;padding:24px 20px;max-width:400px;width:100%;margin:16px;position:relative;">
     <div class="w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-3" style="background:#fff7ed;font-size:30px;">&#127859;</div>
     <p class="text-xl font-bold mb-1" style="color:#111827;text-align:center;">Your meal break</p>
-    <p class="text-sm mb-4" style="color:#6b7280;line-height:1.5;text-align:center;">You haven&rsquo;t logged a 30-minute meal break for this shift. Choose one:</p>
+    <p class="text-sm mb-4" style="color:#6b7280;line-height:1.5;text-align:center;">You haven&rsquo;t logged a 30-minute meal break for this shift. Shifts of 5 hours or more include an unpaid 30-minute meal break, which is deducted automatically. Choose one:</p>
     <label class="mealopt"><input type="radio" name="mealChoice" value="took" onchange="_clearMealChoiceErr()"><span><strong>I took my 30-min break but forgot to log it</strong><br><span class="mealopt-sub">The 30 minutes are unpaid.</span></span></label>
     <label class="mealopt"><input type="radio" name="mealChoice" value="takenow" onchange="_clearMealChoiceErr()"><span><strong>Kiosk/phone wasn&rsquo;t available &mdash; I&rsquo;ll take it now</strong><br><span class="mealopt-sub">Starts a 30-minute break, then clocks you out automatically.</span></span></label>
-    <label class="mealopt"><input type="radio" name="mealChoice" value="waive" onchange="_clearMealChoiceErr()"><span><strong>Waive my meal break</strong><br><span class="mealopt-sub">You didn&rsquo;t take it &mdash; paid for full hours worked.</span></span></label>
     <textarea id="mealReasonText" rows="2" placeholder="Add details (optional)" class="inp w-full mt-1" style="color:#111827;resize:none;"></textarea>
     <p id="mealReasonErr" class="text-xs mt-2" style="color:#dc2626;display:none;">Please choose one option above.</p>
     <button onclick="mealReasonSubmit()" class="tap w-full py-3 rounded-2xl font-semibold text-sm mt-3" style="background:#1a2b8c;color:#fff;border:none;cursor:pointer;">Clock out</button>
@@ -2016,14 +2015,22 @@ function _computeAutoTravelDraw(empName, clockInTs, clockOutTs) {
   var clockOutMs = new Date(clockOutTs).getTime();
   if (clockOutMs > cursor) travelIntervals.push({start:cursor, end:clockOutMs});
 
-  var breaks = [], openBreak = null;
+  // Only the unpaid meal break comes off; paid rest breaks stay in travel/draw time.
+  var breaks = [], openBreak = null, openIsMeal = false;
   store.getJ(K.timesheet,[]).filter(function(e){
     return e.name===empName && (e.type==='break_start'||e.type==='break_end')
       && new Date(e.ts) >= new Date(clockInTs) && new Date(e.ts) <= new Date(clockOutTs);
   }).sort(function(a,b){ return new Date(a.ts)-new Date(b.ts); }).forEach(function(e){
-    if (e.type==='break_start') openBreak = new Date(e.ts).getTime();
-    else if (openBreak != null) { breaks.push({start:openBreak, end:new Date(e.ts).getTime()}); openBreak=null; }
+    if (e.type==='break_start') {
+      openBreak = new Date(e.ts).getTime();
+      openIsMeal = (e.breakType || (parseInt(e.note || 0) >= 30 ? 'meal' : 'rest')) === 'meal';
+    }
+    else if (openBreak != null) {
+      if (openIsMeal) breaks.push({start:openBreak, end:new Date(e.ts).getTime()});
+      openBreak=null;
+    }
   });
+  if (openBreak != null && openIsMeal) breaks.push({start:openBreak, end:new Date(clockOutTs).getTime()});
   function sumMinusBreaks(intervals) {
     var total = 0;
     intervals.forEach(function(iv){
@@ -2932,6 +2939,15 @@ function _finishStaleAutoBreak(bs, mins) {
  * confirm whether they took the 30-min meal. Either way they clock out at the
  * recorded time; the meal is deducted only if actually taken (a logged break). */
 var MEAL_MIN_SHIFT_HRS = 5;
+// Shifts clocked in on/after this date can't waive the meal: any shift of
+// MEAL_MIN_SHIFT_HRS or more has 30 min deducted on payroll even if no meal
+// was logged. Earlier shifts keep the old rule (deduct only a logged meal).
+var MEAL_AUTO_DEDUCT_FROM = '2026-11-30';
+function _mealAutoDeductApplies(inTs, outTs) {
+  var inD = new Date(inTs), outD = new Date(outTs);
+  if (inD < new Date(MEAL_AUTO_DEDUCT_FROM + 'T00:00:00')) return false;
+  return (outD - inD) / 3600000 >= MEAL_MIN_SHIFT_HRS;
+}
 function _latestClockInTs() {
   if (!currentEmp) return null;
   var ins = store.getJ(K.timesheet,[])
@@ -3007,14 +3023,6 @@ function mealReasonSubmit() {
     var arr = store.getJ(K.timesheet, []); arr.push(bs); arr.push(be); store.setJ(K.timesheet, arr);
     fbPut('timesheet', bsTs, bs); fbPut('timesheet', beTs, be);
     logAdminAction('MEAL_LOGGED_AT_CLOCKOUT', currentEmp.name + ' (ID: ' + empCode + ') confirmed taking the 30-min meal break (not logged live).' + (details ? (' Details: ' + details) : '') + ' 30 min deducted as unpaid.');
-    _proceedToClockOut();
-  } else if (choice === 'waive') {
-    // Didn't take it — documented waiver, pay full hours.
-    var wTs = new Date().toISOString();
-    var w = {name:currentEmp.name, type:'break_waived', ts:wTs, note:'meal waived at clock-out' + (details ? (' — ' + details) : ''), breakType:'meal', empId:empCode, reason:details};
-    var arr2 = store.getJ(K.timesheet, []); arr2.push(w); store.setJ(K.timesheet, arr2);
-    fbPut('timesheet', wTs, w);
-    logAdminAction('MEAL_WAIVED', currentEmp.name + ' (ID: ' + empCode + ') waived the 30-min meal break at clock-out.' + (details ? (' Details: ' + details) : '') + ' Paid for full hours worked; no meal deducted.');
     _proceedToClockOut();
   } else { // 'takenow' — take the 30-min break now, then auto clock-out at its end
     pendingAction = null;
@@ -4124,7 +4132,7 @@ function _renderTablesImpl() {
           if (mealCount===0 && mealWaivedCount===0) {
             breakControlsHtml = '<div style="display:flex;gap:6px;justify-content:center;margin-top:6px;">'
               + '<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr+'\',true)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;cursor:pointer;font-weight:700;">&#127869; Took 30-min break</button>'
-              + '<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr+'\',false)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;cursor:pointer;font-weight:700;">No break taken</button>'
+              + (_mealAutoDeductApplies(clockInE._d, clockOutE._d) ? '<span style="font-size:10px;color:#9ca3af;align-self:center;">30 min auto-deducted on payroll</span>' : '<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr+'\',false)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;cursor:pointer;font-weight:700;">No break taken</button>')
               + '</div>';
           } else if (mealAdminSet || mealWaivedAdminSet) {
             breakControlsHtml = '<div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-top:6px;">'
@@ -5277,7 +5285,7 @@ function showCalDay(dateStr, empFilter){
       if(mealCount===0&&mealWaivedCount===0){
         breakControlsHtml='<div style="display:flex;gap:6px;justify-content:center;margin-top:6px;">'
           +'<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr2+'\',true)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;cursor:pointer;font-weight:700;">&#127869; Took 30-min break</button>'
-          +'<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr2+'\',false)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;cursor:pointer;font-weight:700;">No break taken</button>'
+          +(_mealAutoDeductApplies(clockInE._d, clockOutE._d) ? '<span style="font-size:10px;color:#9ca3af;align-self:center;">30 min auto-deducted on payroll</span>' : '<button onclick="adminSetMealBreak(\''+safeName4map+'\',\''+logDayStr2+'\',false)" style="font-size:10px;padding:4px 10px;border-radius:6px;background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;cursor:pointer;font-weight:700;">No break taken</button>')
           +'</div>';
       } else if(mealAdminSet||mealWaivedAdminSet){
         breakControlsHtml='<div style="display:flex;gap:6px;justify-content:center;align-items:center;margin-top:6px;">'
@@ -5450,6 +5458,7 @@ function adminClearMealBreak(name, dayStr) {
 function adminSetMealBreak(name, dayStr, took) {
   var ctx = _dayShiftBounds(name, dayStr);
   if (!ctx.clockInE || !ctx.clockOutE) { toast('Need both a clock-in and clock-out to mark a break'); return; }
+  if (!took && _mealAutoDeductApplies(ctx.clockInE._d, ctx.clockOutE._d)) { toast('Meal breaks can no longer be waived — 30 min is deducted automatically on 5h+ shifts'); return; }
   if (!confirm(took
       ? 'Mark this shift: employee TOOK the 30-min meal break? 30 minutes will be deducted as unpaid on payroll.'
       : 'Mark this shift: employee took NO meal break? Full hours will stay paid.')) return;
@@ -8326,14 +8335,15 @@ function renderPaycheck(result, fromStr, toStr) {
     result.sessions.forEach(function(s) {
       if (!s.inTs || !s.outTs) return;
       var dt = new Date(s.inTs);
-      var hrs = (new Date(s.outTs) - new Date(s.inTs)) / 3600000;
+      var hrs = _sessPaidHours(s);
+      var _mealTag = _sessMealTag(s);
       var _mi = parseFloat(s.mileage) || 0;
-      var _miTag = _mi > 0 ? ' &nbsp;&middot;&nbsp;<span style="color:#7c3aed;font-weight:700;">&#128663; '+_mi.toFixed(1)+' mi</span>' : '';
+      var _miTag = (_mi > 0 ? ' &nbsp;&middot;&nbsp;<span style="color:#7c3aed;font-weight:700;">&#128663; '+_mi.toFixed(1)+' mi</span>' : '') + _sessDriveTag(s);
       _rows += '<div style="display:flex;justify-content:space-between;font-size:11px;color:#374151;padding:2px 0;border-bottom:1px solid #f3f4f6;">'
         +'<span>'+_mos[dt.getMonth()]+' '+dt.getDate()
         +' &nbsp;'+new Date(s.inTs).toLocaleTimeString('en-US',_tf)
         +' → '+new Date(s.outTs).toLocaleTimeString('en-US',_tf)+_miTag+'</span>'
-        +'<span style="font-weight:600;">'+fmtHrs(hrs)+'</span>'
+        +'<span style="font-weight:600;">'+_mealTag+fmtHrs(hrs)+'</span>'
         +'</div>';
       // Facility check-ins whose GPS reading landed outside the expected range
       // of the facility's saved map pin — surfaced here so admin doesn't have
@@ -8588,6 +8598,25 @@ function populatePayEmpFilter() {
 // date range, optionally split across two disjoint windows (payroll's "Period 2" for
 // a manually-adjusted stub). Shared by admin Payroll (runPayroll) and the employee-
 // facing pay estimate in My Logs, so the two can never disagree about the math.
+// Paid hours for one shift: clock-in → clock-out minus the unpaid 30-min meal
+// break, only when one was actually taken. Paid rest breaks are not deducted.
+function _sessPaidHours(s) {
+  if (s.paidHours != null) return s.paidHours;
+  var hrs = (new Date(s.outTs) - new Date(s.inTs)) / 3600000;
+  return Math.max(0, hrs - (s.mealMs || 0) / 3600000);
+}
+function _sessMealTag(s) {
+  var m = Math.round(((s.mealMs || 0) + (s.autoMealMs || 0)) / 60000);
+  if (m <= 0) return '';
+  return '<span style="font-weight:400;color:#9ca3af;">(−'+m+'m meal'+(s.autoMealMs ? ', auto' : '')+') </span>';
+}
+// Driving (travel) time for one shift, from the travel/draw split — empty if
+// the shift has no split recorded.
+function _sessDriveTag(s) {
+  var t = s.paidTravelHours != null ? s.paidTravelHours : s.travelHours;
+  if (t == null) return '';
+  return ' &nbsp;&middot;&nbsp;<span style="color:#0369a1;font-weight:700;">&#128336; '+fmtHrs(t)+' driving</span>';
+}
 function buildEmployeePayStats(empName, fromDate, toDate, fromDate2, toDate2) {
   var ts = store.getJ(K.timesheet, []);
   var raw = ts.filter(function(e){ return e.name === empName; })
@@ -8642,14 +8671,24 @@ function buildEmployeePayStats(empName, fromDate, toDate, fromDate2, toDate2) {
   sessions.forEach(function(s) {
     if (s.inTs && s.outTs) {
       var hrs = (s.outTs - s.inTs) / 3600000;
-      // Unpaid meal break is deducted ONLY when actually taken (a logged meal
-      // break). If no meal was taken, the full recorded worked hours are paid.
-      hrs = Math.max(0, hrs - (s.mealMs || 0) / 3600000);
+      // Unpaid meal break: a logged meal is always deducted. For shifts of 5h+
+      // under the no-waiver rule, at least 30 min comes off even if none was logged.
+      s.autoMealMs = 0;
+      if (_mealAutoDeductApplies(s.inTs, s.outTs) && (s.mealMs || 0) < 30*60000)
+        s.autoMealMs = 30*60000 - (s.mealMs || 0);
+      hrs = Math.max(0, hrs - ((s.mealMs || 0) + s.autoMealMs) / 3600000);
+      s.paidHours = hrs;
       totalHours += hrs;
       if (s.travelHours != null || s.drawHours != null) {
         hasSplit = true;
-        totalTravelHours += s.travelHours || 0;
-        totalDrawHours   += s.drawHours   || 0;
+        // The stored split already excludes logged breaks; take any auto-deducted
+        // meal time off draw first, then travel.
+        var _tr = s.travelHours || 0, _dr = s.drawHours || 0, _extra = s.autoMealMs / 3600000;
+        var _fromDraw = Math.min(_dr, _extra);
+        _dr -= _fromDraw; _tr = Math.max(0, _tr - (_extra - _fromDraw));
+        s.paidTravelHours = _tr; s.paidDrawHours = _dr;
+        totalTravelHours += _tr;
+        totalDrawHours   += _dr;
       } else {
         // No split entered — all hours count as draw time
         totalDrawHours += hrs;
@@ -9094,12 +9133,13 @@ function printPayroll() {
           var dateStr=_mos[dt.getMonth()]+' '+dt.getDate()+', '+dt.getFullYear();
           var inStr=new Date(s.inTs).toLocaleTimeString('en-US',_tf);
           var outStr=new Date(s.outTs).toLocaleTimeString('en-US',_tf);
-          var hrs=(new Date(s.outTs)-new Date(s.inTs))/3600000;
+          var hrs=_sessPaidHours(s);
+          var _mealTag=_sessMealTag(s);
           var _mi=parseFloat(s.mileage)||0;
-          var _miTag=_mi>0?' &nbsp;&middot;&nbsp;<span style="color:#7c3aed;font-weight:700;">&#128663; '+_mi.toFixed(1)+' mi</span>':'';
+          var _miTag=(_mi>0?' &nbsp;&middot;&nbsp;<span style="color:#7c3aed;font-weight:700;">&#128663; '+_mi.toFixed(1)+' mi</span>':'')+_sessDriveTag(s);
           rows+='<tr>'
             +'<td style="padding:4px 14px 4px 22px;font-size:11px;color:#374151;border-bottom:1px solid #f3f4f6;">'+dateStr+'&nbsp;&nbsp;'+inStr+' → '+outStr+_miTag+'</td>'
-            +'<td style="padding:4px 14px;font-size:11px;font-weight:600;color:#374151;text-align:right;border-bottom:1px solid #f3f4f6;">'+fmtHrs(hrs)+'</td>'
+            +'<td style="padding:4px 14px;font-size:11px;font-weight:600;color:#374151;text-align:right;border-bottom:1px solid #f3f4f6;">'+_mealTag+fmtHrs(hrs)+'</td>'
             +'</tr>';
         });
         if(!rows) return '';
