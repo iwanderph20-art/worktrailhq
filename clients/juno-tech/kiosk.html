@@ -2941,7 +2941,17 @@ function _finishStaleAutoBreak(bs, mins) {
 var MEAL_MIN_SHIFT_HRS = 5;
 // The meal can't be waived: any shift of MEAL_MIN_SHIFT_HRS or more has 30 min
 // deducted on payroll even if no meal was logged. Applies to all records,
-// including older shifts that had a recorded waiver.
+// including older shifts that had a recorded waiver — except November 2026
+// shifts, whose recorded waivers are honored (see _mealWaiverHonored).
+var MEAL_WAIVER_HONORED_MONTH = '2026-11';
+function _mealWaiverHonored(inTs) {
+  return _localDayStr(inTs).slice(0, 7) === MEAL_WAIVER_HONORED_MONTH;
+}
+function _mealWaiverLabel(inTs, count) {
+  var many = count > 1;
+  return (many ? count+' meal break waivers recorded' : 'Meal break waiver recorded')
+    + (_mealWaiverHonored(inTs) ? ' (honored — full hours paid)' : ' (no longer honored — 30 min deducted on 5h+ shifts)');
+}
 function _mealAutoDeductApplies(inTs, outTs) {
   return (new Date(outTs) - new Date(inTs)) / 3600000 >= MEAL_MIN_SHIFT_HRS;
 }
@@ -3313,7 +3323,7 @@ function renderEmpLogs() {
       var fac     = (sess.facilities&&sess.facilities.length)?sess.facilities.join(', '):'Not specified';
       var breakSummary = '';
       if (sess.breaks&&sess.breaks.length) breakSummary = sess.breaks.map(function(b){ return (b.btype==='meal'?'&#127859;':'&#9749;')+' '+Math.round(b.durationMs/60000)+'min '+(b.btype==='meal'?'meal':'rest'); }).join(' &nbsp; ');
-      if (sess.waivers&&sess.waivers.length) breakSummary += (breakSummary?' &nbsp; ':'')+'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)';
+      if (sess.waivers&&sess.waivers.length) breakSummary += (breakSummary?' &nbsp; ':'')+_mealWaiverLabel(sess.inTime, 1);
       if (!breakSummary) breakSummary = '<span style="color:#9ca3af;">No breaks</span>';
       var stopsSummary = '';
       if (sess.stops && sess.stops.length) {
@@ -4118,9 +4128,7 @@ function _renderTablesImpl() {
           : (mealWaivedCount>0 ? '' : 'None');
         if (mealWaivedCount>0) {
           breakSummaryText += (breakSummaryText?' &middot; ':'')
-            + (mealWaivedCount>1
-                ? mealWaivedCount+' meal break waivers recorded (no longer honored — 30 min deducted on 5h+ shifts)'
-                : 'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)');
+            + _mealWaiverLabel(sess.inTime, mealWaivedCount);
         }
         var mealAdminSet = sess ? !!sess.mealAdminSet : false;
         var mealWaivedAdminSet = sess ? !!sess.mealWaivedAdminSet : false;
@@ -5290,9 +5298,7 @@ function showCalDay(dateStr, empFilter){
     var breakSummaryText=breakCount?breakCount+' break'+(breakCount!==1?'s':'')+(mealCount?' ('+mealCount+' meal)':''):(mealWaivedCount>0?'':'None');
     if(mealWaivedCount>0){
       breakSummaryText+=(breakSummaryText?' &middot; ':'')
-        +(mealWaivedCount>1
-            ? mealWaivedCount+' meal break waivers recorded (no longer honored — 30 min deducted on 5h+ shifts)'
-            : 'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)');
+        +_mealWaiverLabel(sess.inTime, mealWaivedCount);
     }
     // Admin control: retroactively record whether the 30-min meal break was
     // taken, for shifts (e.g. manually-entered ones) that skipped the live
@@ -5829,7 +5835,7 @@ function _doGenerateReport(fromStr,toStr,empFilter){
         if(sess.breaks&&sess.breaks.length){
           breakSummary=sess.breaks.map(function(b){ return (b.btype==='meal'?'&#127859;':'&#9749;')+' '+Math.round(b.durationMs/60000)+'min '+(b.btype==='meal'?'meal(unpaid)':'rest(paid)'); }).join(' &nbsp; ');
         }
-        if(sess.waivers&&sess.waivers.length) breakSummary+=(breakSummary?' &nbsp; ':'')+'Meal break waiver recorded (no longer honored — 30 min deducted on 5h+ shifts)';
+        if(sess.waivers&&sess.waivers.length) breakSummary+=(breakSummary?' &nbsp; ':'')+_mealWaiverLabel(sess.inTime, 1);
         if(!breakSummary) breakSummary='<span style="color:#9ca3af;">No breaks taken</span>';
         var stopsHtml='';
         if(sess.stops&&sess.stops.length){
@@ -5922,7 +5928,7 @@ var fbCfg = { url: '' };
 // The newest device advertises its build to the cloud (jtl/appBuild); any device
 // running an older build detects the mismatch on load and reloads itself with a
 // cache-busting query so employee phones can't get stuck on a stale cached copy.
-var APP_BUILD = 2026113002;
+var APP_BUILD = 2026120301;
 var APP_VERSION_LABEL = 'Sep 16, 2026';
 function fbInit() {
   fbCfg.url = (store.get('fb_url') || DEFAULT_FB_URL).replace(/\/+$/, '');
@@ -8666,6 +8672,12 @@ function buildEmployeePayStats(empName, fromDate, toDate, fromDate2, toDate2) {
       sessions.push(cur);
       bst = null;
     }
+    else if (e.type === 'break_waived' && (e.breakType || 'meal') === 'meal' && sessions.length) {
+      // Match on the latest clock-in that day, not on an open shift: when a clock-out
+      // is corrected to an earlier time, the waiver is stamped after it.
+      var _ws = sessions[sessions.length - 1];
+      if (_localDayStr(e.ts) === _localDayStr(_ws.inTs)) _ws.mealWaived = true;
+    }
     else if (e.type === 'arrival' && cur) { _pushStopArrival(cur.stops, e); }
     else if (e.type === 'departure' && cur) { _pushStopDeparture(cur.stops, e); }
     else if (e.type === 'break_start' && cur) {
@@ -8693,7 +8705,8 @@ function buildEmployeePayStats(empName, fromDate, toDate, fromDate2, toDate2) {
       // Unpaid meal break: a logged meal is always deducted. For shifts of 5h+
       // under the no-waiver rule, at least 30 min comes off even if none was logged.
       s.autoMealMs = 0;
-      if (_mealAutoDeductApplies(s.inTs, s.outTs) && (s.mealMs || 0) < 30*60000)
+      var _waived = s.mealWaived && _mealWaiverHonored(s.inTs);
+      if (!_waived && _mealAutoDeductApplies(s.inTs, s.outTs) && (s.mealMs || 0) < 30*60000)
         s.autoMealMs = 30*60000 - (s.mealMs || 0);
       hrs = Math.max(0, hrs - ((s.mealMs || 0) + s.autoMealMs) / 3600000);
       s.paidHours = hrs;
