@@ -3205,7 +3205,7 @@ function _buildEmpPayCardHtml(range) {
 
   var fromStr = _payFmt(range.from), toStr = _payFmt(range.to);
   var stats       = buildEmployeePayStats(currentEmp.name, range.from, range.to);
-  var periodDays  = Math.round((range.to - range.from) / 86400000) + 1;
+  var periodDays  = _periodDayCount(range.from, range.to);
   var adjustments = getPayAdjustments().filter(function(a){ return a.empName === currentEmp.name && a.periodFrom === fromStr && a.periodTo === toStr; });
   var result = calcPaycheck(emp, stats.totalHours, stats.totalMiles, stats.totalMileageReimb, periodDays, stats, stats.totalTravelHours, stats.totalDrawHours, stats.hasSplit, adjustments);
 
@@ -5928,7 +5928,7 @@ var fbCfg = { url: '' };
 // The newest device advertises its build to the cloud (jtl/appBuild); any device
 // running an older build detects the mismatch on load and reloads itself with a
 // cache-busting query so employee phones can't get stuck on a stale cached copy.
-var APP_BUILD = 2026120302;
+var APP_BUILD = 2026120303;
 var APP_VERSION_LABEL = 'Sep 16, 2026';
 function fbInit() {
   fbCfg.url = (store.get('fb_url') || DEFAULT_FB_URL).replace(/\/+$/, '');
@@ -8174,6 +8174,12 @@ function travelRateFloor(ts) {
   return rate;
 }
 
+// Calendar days in a pay period. Ranges run 00:00:00 to 23:59:59, so rounding
+// already counts the last day (Nov 7 – Nov 20 = 14, i.e. 26 paychecks a year).
+function _periodDayCount(from, to) {
+  return Math.max(1, Math.round((to - from) / 86400000));
+}
+
 function calcPaycheck(emp, hoursWorked, totalMiles, totalMileageReimb, periodDays, extraStats, totalTravelHours, totalDrawHours, hasSplit, adjustments) {
   var profile = emp.payProfile || {};
   // Fall back to the dedicated pay-profile backup key if the main profile was wiped by a sync/re-seed
@@ -8796,8 +8802,8 @@ function runPayroll() {
   var toDate   = new Date(toVal+'T23:59:59');
   var fromDate2 = fromVal2 ? new Date(fromVal2+'T00:00:00') : null;
   var toDate2   = toVal2   ? new Date(toVal2+'T23:59:59')   : null;
-  var periodDays = Math.round((toDate - fromDate) / 86400000) + 1;
-  if (fromDate2 && toDate2) periodDays += Math.round((toDate2 - fromDate2) / 86400000) + 1;
+  var periodDays = _periodDayCount(fromDate, toDate);
+  if (fromDate2 && toDate2) periodDays += _periodDayCount(fromDate2, toDate2);
   var periodLabel = fromVal2 && toVal2
     ? fromVal+' – '+toVal+' &amp; '+fromVal2+' – '+toVal2
     : fromVal+' – '+toVal;
