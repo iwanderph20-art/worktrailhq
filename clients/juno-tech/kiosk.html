@@ -291,18 +291,6 @@ video{object-fit:cover;transform:scaleX(-1);}
     </div>
   </header>
   <div class="max-w-lg mx-auto px-4 py-6 space-y-4">
-    <!-- Payday-eve reminder — shown only the day before payday, dismissible for the day -->
-    <div id="paydayReminderBanner" style="display:none;border-radius:20px;padding:16px 18px;background:linear-gradient(135deg,#065f46,#059669);box-shadow:0 6px 20px rgba(5,150,105,.25);">
-      <div style="display:flex;align-items:flex-start;gap:10px;">
-        <span style="font-size:20px;line-height:1;">&#128176;</span>
-        <div style="flex:1;">
-          <p style="color:#fff;font-weight:700;font-size:14px;margin:0 0 3px;">Payday is tomorrow!</p>
-          <p id="paydayReminderText" style="color:rgba(255,255,255,.85);font-size:12px;line-height:1.5;margin:0 0 10px;"></p>
-          <button onclick="dismissPaydayReminder(); openEmpLogs();" class="tap" style="background:#fff;color:#065f46;border:none;border-radius:10px;padding:8px 14px;font-size:12px;font-weight:700;cursor:pointer;">Review My Pay &rarr;</button>
-        </div>
-        <button onclick="dismissPaydayReminder()" style="background:none;border:none;color:rgba(255,255,255,.6);cursor:pointer;font-size:16px;line-height:1;padding:2px;">&times;</button>
-      </div>
-    </div>
     <div class="rounded-3xl px-6 py-6" style="background:linear-gradient(135deg,#1a2b8c 0%,#2d44cc 100%);box-shadow:0 8px 32px rgba(26,43,140,.28);">
       <p class="text-sm font-medium" style="color:rgba(255,255,255,.6);">Welcome back</p>
       <p id="empName" class="text-2xl font-bold mt-0.5" style="color:#fff;"></p>
@@ -445,7 +433,7 @@ video{object-fit:cover;transform:scaleX(-1);}
       <div id="qFacPrompt"></div>
       <!-- Fallback picker — revealed only if the employee is NOT at the scheduled facility -->
       <div id="qFacFallback" style="display:none;">
-        <p class="text-xs font-semibold block mb-2" style="color:#6b7280;">Select where you&rsquo;re working:</p>
+        <p class="text-xs font-semibold block mb-2" style="color:#6b7280;">Select <b>every</b> place you&rsquo;re working today:</p>
         <button type="button" id="qFacDropdownToggle" onclick="toggleFacilityFallbackList()" class="tap w-full" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer;text-align:left;">
           <span id="qFacDropdownLabel" style="font-size:14px;font-weight:600;color:#9ca3af;">Choose a location&hellip;</span>
           <span id="qFacDropdownCaret" style="font-size:11px;color:#9ca3af;transition:transform .15s;">&#9660;</span>
@@ -1608,33 +1596,6 @@ function enterEmpView() {
   initCamera();
   requestLocation(); // ask for GPS on entry
   repairPhotoSync(); // silently re-push any photos that didn't make it to Firebase
-  renderPaydayReminder();
-}
-// True the day before the upcoming biweekly payday (see PAY_ANCHOR/payDateForIndex).
-function _isPayEveToday() {
-  var payDate  = payDateForIndex(currentPayIndex());
-  var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
-  return payDate.getFullYear() === tomorrow.getFullYear()
-    && payDate.getMonth() === tomorrow.getMonth()
-    && payDate.getDate() === tomorrow.getDate();
-}
-// Nudges employees to check My Logs the day before payday — corrections filed after
-// payday only reach the NEXT check, so this is their last easy chance to catch a
-// mistake before it's cut. Dismissible for the day (localStorage, per device).
-function renderPaydayReminder() {
-  var el = document.getElementById('paydayReminderBanner');
-  if (!el) return;
-  var todayKey = new Date().toDateString();
-  if (!_isPayEveToday() || store.get('jtl_payday_dismissed') === todayKey) { el.style.display = 'none'; return; }
-  var payDate = payDateForIndex(currentPayIndex());
-  var txt = document.getElementById('paydayReminderText');
-  if (txt) txt.textContent = 'Payday is ' + _payLabel(payDate) + '. Review your hours in My Logs and submit any dispute today — corrections filed after payday will be reflected in your next paycheck instead.';
-  el.style.display = '';
-}
-function dismissPaydayReminder() {
-  store.set('jtl_payday_dismissed', new Date().toDateString());
-  var el = document.getElementById('paydayReminderBanner');
-  if (el) el.style.display = 'none';
 }
 function lockEmployee() {
   // Stop whichever camera is actually active — the shift Clock In/Out one, or
@@ -1816,8 +1777,8 @@ function _facilityStopStatuses(lastInEntry) {
   });
   return stops;
 }
-// Card markup: a status row per stop, plus one primary button for whichever
-// action (arrive/depart) is next. Returns '' when the shift has no facility
+// Card markup: a status row per stop, plus the Departed button for the current
+// facility, or an Arrived button for each one not yet visited. Returns '' when the shift has no facility
 // stops to check into (e.g. lab-only shift).
 // HTML-escapes text for safe use in element content AND inside a
 // double-quoted HTML attribute (including one that itself contains a
@@ -1833,11 +1794,11 @@ function _facilityCheckHtml(lastInEntry) {
   var stops = _facilityStopStatuses(lastInEntry);
   if (!stops.length) return '';
   var fmtT = function(ts){ return new Date(ts).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',hour12:true}); };
-  var next = null;
-  for (var i=0;i<stops.length;i++){
-    if (!stops[i].arrivedTs) { next={stop:stops[i],action:'arrive'}; break; }
-    if (!stops[i].departedTs) { next={stop:stops[i],action:'depart'}; break; }
-  }
+  // While at a facility, the only choice is to depart it — never checked in at two
+  // places at once. Otherwise every unvisited facility gets its own Arrived button,
+  // so stops can be done in any order or skipped.
+  var here = stops.filter(function(s){ return s.arrivedTs && !s.departedTs; })[0];
+  var todo = here ? [] : stops.filter(function(s){ return !s.arrivedTs && !s.departedTs; });
   var rows = stops.map(function(s, idx){
     var status = s.departedTs ? ('Departed ' + fmtT(s.departedTs))
       : s.arrivedTs ? ('Arrived ' + fmtT(s.arrivedTs) + ' — drawing')
@@ -1848,14 +1809,12 @@ function _facilityCheckHtml(lastInEntry) {
       + '<span style="font-size:11px;font-weight:700;color:'+color+';white-space:nowrap;">'+status+'</span>'
       + '</div>';
   }).join('');
-  var actionBtn = '';
-  if (next) {
-    var facArg = _escHtml("'" + _jsStr(next.stop.facility) + "'");
-    var facLabel = _escHtml(next.stop.facility);
-    actionBtn = (next.action==='arrive')
-      ? '<button onclick="markArrival('+facArg+')" class="tap w-full py-3 rounded-2xl font-bold text-sm" style="background:#15803d;color:#fff;border:none;cursor:pointer;margin-top:6px;">&#128205; Arrived at '+facLabel+'</button>'
-      : '<button onclick="markDeparture('+facArg+')" class="tap w-full py-3 rounded-2xl font-bold text-sm" style="background:#b45309;color:#fff;border:none;cursor:pointer;margin-top:6px;">&#128667; Departed '+facLabel+'</button>';
-  }
+  var facBtn = function(fn, bg, label, facility){
+    return '<button onclick="'+fn+'('+_escHtml("'" + _jsStr(facility) + "'")+')" class="tap w-full py-3 rounded-2xl font-bold text-sm" style="background:'+bg+';color:#fff;border:none;cursor:pointer;margin-top:6px;">'+label+' '+_escHtml(facility)+'</button>';
+  };
+  var actionBtn = here
+    ? facBtn('markDeparture', '#b45309', '&#128667; Departed', here.facility)
+    : todo.map(function(s){ return facBtn('markArrival', '#15803d', '&#128205; Arrived at', s.facility); }).join('');
   return '<div style="background:#fff;border-radius:16px;padding:14px 16px;margin-top:10px;box-shadow:0 1px 3px rgba(0,0,0,.07);">'
     + '<p style="font-size:11px;font-weight:700;color:#6b7280;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px;">Facility Check-In / Check-Out</p>'
     + rows + actionBtn + '</div>';
@@ -2201,6 +2160,10 @@ function _openPreClockForm() {
 }
 function proceedToClockInPhoto() {
   if (!qSelectedFacs.length) { toast('Please select a facility first'); return; }
+  if (qSelectedFacs.indexOf('Others') >= 0) {
+    var qfo = document.getElementById('qFacOther');
+    if (qfo && !qfo.value.trim()) { toast('Please type the other location'); qfo.focus(); return; }
+  }
   _openCameraForClock();
 }
 function _openCameraForClock() {
@@ -2333,7 +2296,7 @@ function renderClockInFacilityPrompt(_synced){
         '<p class="text-lg font-bold" style="color:#111827;margin:0;">Are you working at</p>'
       + '<p style="font-size:22px;font-weight:800;color:#1a2b8c;line-height:1.15;margin:2px 0 14px;">' + _esc(facs[0]) + '?</p>'
       + '<button onclick="confirmScheduledFacility(\'' + _jsStr(facs[0]) + '\')" class="tap w-full py-4 rounded-2xl font-bold text-base" style="background:linear-gradient(135deg,#1a2b8c,#2d44cc);color:#fff;border:none;cursor:pointer;box-shadow:0 4px 16px rgba(26,43,140,.3);">&#10003; Yes &mdash; continue to photo</button>'
-      + '<button onclick="showFacilityFallback()" class="text-sm w-full" style="margin-top:10px;color:#6b7280;background:none;border:none;cursor:pointer;">No &mdash; I&rsquo;m somewhere else</button>';
+      + '<button onclick="showFacilityFallback()" class="text-sm w-full" style="margin-top:10px;color:#6b7280;background:none;border:none;cursor:pointer;">Somewhere else, or more than one place</button>';
   } else if (facs.length > 1){
     // Multiple facilities scheduled the same day — phleb usually covers them ALL,
     // so default to "both/all" in one tap, but allow picking just one.
@@ -2349,11 +2312,11 @@ function renderClockInFacilityPrompt(_synced){
             + '<span style="flex:1;font-size:14px;font-weight:600;color:#111827;">' + _esc(f) + '</span>'
             + '</button>';
         }).join('')
-      + '<button onclick="showFacilityFallback()" class="text-sm w-full" style="margin-top:2px;color:#6b7280;background:none;border:none;cursor:pointer;">Somewhere else</button>';
+      + '<button onclick="showFacilityFallback()" class="text-sm w-full" style="margin-top:2px;color:#6b7280;background:none;border:none;cursor:pointer;">Choose different places</button>';
   } else {
     prompt.innerHTML =
         '<p class="text-lg font-bold" style="color:#111827;margin:0 0 2px;">Where are you working today?</p>'
-      + '<p class="text-xs" style="color:#9ca3af;margin:0;">No collection is scheduled for today &mdash; pick your location below.</p>';
+      + '<p class="text-xs" style="color:#9ca3af;margin:0;">No collection is scheduled for today &mdash; pick your location below. You can choose more than one.</p>';
     showFacilityFallback();
   }
 }
@@ -2374,8 +2337,14 @@ function showFacilityFallback(){
   var qfo=document.getElementById('qFacOther'); if(qfo) qfo.style.display='none';
   var qoc=document.getElementById('qOtherContinueBtn'); if(qoc) qoc.style.display='none';
   closeFacilityFallbackList();
+  _renderFacilityFallbackList();
+  _updateFallbackLabel();
+}
+function _updateFallbackLabel(){
   var lbl = document.getElementById('qFacDropdownLabel');
-  if (lbl){ lbl.textContent = 'Choose a location…'; lbl.style.color = '#9ca3af'; }
+  if (!lbl) return;
+  lbl.textContent = qSelectedFacs.length ? qSelectedFacs.join(', ') : 'Choose one or more locations…';
+  lbl.style.color = qSelectedFacs.length ? '#111827' : '#9ca3af';
 }
 // The location list starts collapsed — tapping the toggle reveals it (dropdown-style)
 // instead of dumping every facility on screen at once.
@@ -2403,23 +2372,28 @@ function _renderFacilityFallbackList(){
   list.innerHTML = FACILITIES.map(function(f){
     var isLab = (f==='Juno Tech Lab'||f==='SDI Lab');
     var icon  = isLab ? '&#128300;' : (f==='Others' ? '&#128205;' : '&#127968;');
-    return '<button onclick="pickFallbackFacility(\'' + _jsStr(f) + '\')" class="tap w-full" style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;border:1.5px solid #e5e7eb;background:#fff;cursor:pointer;text-align:left;">'
+    var on    = qSelectedFacs.indexOf(f) >= 0;
+    return '<button type="button" aria-pressed="' + on + '" onclick="pickFallbackFacility(\'' + _jsStr(f) + '\')" class="tap w-full" style="display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;border:1.5px solid ' + (on ? '#1a2b8c' : '#e5e7eb') + ';background:' + (on ? '#eef2ff' : '#fff') + ';cursor:pointer;text-align:left;">'
       + '<span style="font-size:16px;line-height:1;">' + icon + '</span>'
       + '<span style="flex:1;font-size:14px;font-weight:600;color:#111827;">' + _esc(f) + '</span>'
+      + '<span style="width:16px;font-size:16px;font-weight:800;color:#1a2b8c;line-height:1;">' + (on ? '&#10003;' : '') + '</span>'
       + '</button>';
   }).join('');
 }
+// Tapping a place checks or unchecks it, so one shift can cover several facilities
+// even when none are on the schedule. Continue appears once anything is checked.
 function pickFallbackFacility(f){
-  closeFacilityFallbackList();
-  var lbl = document.getElementById('qFacDropdownLabel');
-  if (lbl){ lbl.textContent = f; lbl.style.color = '#111827'; }
-  if (f === 'Others'){
-    qSelectedFacs = ['Others'];
-    var qfo=document.getElementById('qFacOther'); if(qfo){ qfo.style.display=''; qfo.focus(); }
-    var qoc=document.getElementById('qOtherContinueBtn'); if(qoc) qoc.style.display='';
-    return;
+  var idx = qSelectedFacs.indexOf(f);
+  if (idx >= 0) qSelectedFacs.splice(idx, 1); else qSelectedFacs.push(f);
+  _renderFacilityFallbackList();
+  _updateFallbackLabel();
+  var qfo = document.getElementById('qFacOther');
+  if (qfo) {
+    qfo.style.display = qSelectedFacs.indexOf('Others') >= 0 ? '' : 'none';
+    if (f === 'Others' && idx < 0) qfo.focus();
   }
-  confirmScheduledFacility(f);
+  var qoc = document.getElementById('qOtherContinueBtn');
+  if (qoc) qoc.style.display = qSelectedFacs.length ? '' : 'none';
 }
 // ── Legacy dropdown helpers (kept as harmless no-ops for any old references) ──
 function renderQFacGrid() {
@@ -2571,7 +2545,7 @@ function submitClockInQuestions() {
   if (facList.indexOf('Others') >= 0) {
     var otherTxt = (document.getElementById('qFacOther').value||'').trim();
     facList.splice(facList.indexOf('Others'), 1);
-    if (otherTxt) facList.push(otherTxt);
+    if (otherTxt && facList.indexOf(otherTxt) < 0) facList.push(otherTxt);
   }
   // GPS mileage — only if Juno Tech Lab selected AND opted-in
   var trackMileage = qSelectedFacs.indexOf('Juno Tech Lab') >= 0 && qDroveMode === true;
@@ -5931,7 +5905,7 @@ var fbCfg = { url: '' };
 // The newest device advertises its build to the cloud (jtl/appBuild); any device
 // running an older build detects the mismatch on load and reloads itself with a
 // cache-busting query so employee phones can't get stuck on a stale cached copy.
-var APP_BUILD = 2026120305;
+var APP_BUILD = 2026120306;
 var APP_VERSION_LABEL = 'Sep 16, 2026';
 function fbInit() {
   fbCfg.url = (store.get('fb_url') || DEFAULT_FB_URL).replace(/\/+$/, '');
