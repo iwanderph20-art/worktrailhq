@@ -5931,7 +5931,7 @@ var fbCfg = { url: '' };
 // The newest device advertises its build to the cloud (jtl/appBuild); any device
 // running an older build detects the mismatch on load and reloads itself with a
 // cache-busting query so employee phones can't get stuck on a stale cached copy.
-var APP_BUILD = 2026120304;
+var APP_BUILD = 2026120305;
 var APP_VERSION_LABEL = 'Sep 16, 2026';
 function fbInit() {
   fbCfg.url = (store.get('fb_url') || DEFAULT_FB_URL).replace(/\/+$/, '');
@@ -8184,7 +8184,7 @@ var FAC_WAGE_AREA = {
   'westside manor': 'la_city', 'parkview manor': 'la_city', 'gilmar manor': 'la_city',
   'rosewood alf': 'la_city', 'ladmc': 'la_city',
   'anew direction adult living': 'la_city', 'anew direction': 'la_city',
-  'juno tech lab': 'la_county', // Compton address: uses the county rate until confirmed inside city limits (then 'state')
+  'juno tech lab': 'state', // 1410 W Alondra Blvd is inside Compton city limits, so the county rate does not apply
   'sunshine alf': 'state', 'yucca valley facility': 'state', 'palmdale': 'state',
   'springfield manor alf': 'state', 'sdi lab': 'state'
 };
